@@ -341,6 +341,119 @@ function extractMusicBody(block) {
   return cleanMusicLines(selectedLines);
 }
 
+/*
+ * Schreibt einfache ABC-Wiederholungen und die übliche erste/zweite Endung aus:
+ * |: ... :|
+ * |: ... |1 ... :|2 ...
+ */
+function expandABCRepeats(music, title = "Tune") {
+  const barPattern =
+    /::|:\|[ \t]*[12]?|\|:[ \t]*[12]?|\|[ \t]*[12]?|\[\||\|\]|\|\||\|/g;
+  const maxPasses = 100;
+  let expanded = music;
+
+  for (let pass = 0; pass < maxPasses; pass++) {
+    const markers = [];
+    let match;
+
+    barPattern.lastIndex = 0;
+
+    while ((match = barPattern.exec(expanded)) !== null) {
+      markers.push({
+        text: match[0],
+        start: match.index,
+        end: barPattern.lastIndex
+      });
+    }
+
+    const openIndex = markers.findIndex(marker =>
+      /^\|:[ \t]*[12]?$/.test(marker.text)
+    );
+
+    if (openIndex < 0) return expanded;
+
+    const open = markers[openIndex];
+    let closeIndex = -1;
+
+    for (let i = openIndex + 1; i < markers.length; i++) {
+      if (/^:\|(?:[ \t]*[12])?$/.test(markers[i].text)) {
+        closeIndex = i;
+        break;
+      }
+    }
+
+    // Wenn ein Wiederholungsende fehlt, wird bis zum Ende des Tunes wiederholt.
+    if (closeIndex < 0) {
+      const section = expanded.slice(open.end);
+      expanded =
+        expanded.slice(0, open.start) +
+        section + "|" + section;
+      continue;
+    }
+
+    const close = markers[closeIndex];
+    let firstEndingIndex = -1;
+
+    for (let i = openIndex + 1; i < closeIndex; i++) {
+      if (/^\|[ \t]*1$/.test(markers[i].text)) {
+        firstEndingIndex = i;
+        break;
+      }
+    }
+
+    let secondEndingCloseIndex = -1;
+
+    if (firstEndingIndex >= 0) {
+      for (let i = firstEndingIndex + 1; i <= closeIndex; i++) {
+        if (/^:\|[ \t]*2$/.test(markers[i].text)) {
+          secondEndingCloseIndex = i;
+          break;
+        }
+      }
+    }
+
+    if (firstEndingIndex >= 0 && secondEndingCloseIndex >= 0) {
+      const firstEndingMarker = markers[firstEndingIndex];
+      const secondEndingMarker = markers[secondEndingCloseIndex];
+      const nextMarker = markers[secondEndingCloseIndex + 1];
+
+      const common = expanded.slice(open.end, firstEndingMarker.start);
+      const firstEnding = expanded.slice(
+        firstEndingMarker.end,
+        secondEndingMarker.start
+      );
+      const secondEnding = expanded.slice(
+        secondEndingMarker.end,
+        nextMarker ? nextMarker.start : expanded.length
+      );
+      const suffix = nextMarker
+        ? expanded.slice(nextMarker.start)
+        : "";
+
+      expanded =
+        expanded.slice(0, open.start) +
+        common + "|" +
+        firstEnding + "|" +
+        common + "|" +
+        secondEnding +
+        suffix;
+
+      continue;
+    }
+
+    const section = expanded.slice(open.end, close.start);
+    const suffix = expanded.slice(close.end);
+
+    expanded =
+      expanded.slice(0, open.start) +
+      section + "|" +
+      section + "|" +
+      suffix;
+  }
+
+  throw new Error(`${title}: ABC-Wiederholungen konnten nicht vollständig aufgelöst werden.`);
+}
+
 function parseNoteToken(token) {
   const match = token.match(
     /^(\^{1,2}|_{1,2}|=)?([A-Ga-g])([,']*)(\d+)?(\/+\d*)?-?$/
@@ -635,7 +748,7 @@ function parseTune(block) {
   let lastRhythmItem = null;
 
   const events = [];
-  const body = extractMusicBody(block);
+  const body = expandABCRepeats(extractMusicBody(block), title);
 
   const tokenPattern =
     /\[K:[^\]]+\]|\[L:[^\]]+\]|\[M:[^\]]+\]|\[[^\]]*\]\d*(?:\/+\d*)?-?|\|:|:\||:\|:|\|\]|\[\||\|\||\||\(\d+(?::\d+(?::\d+)?)?|[<>]+|(?:\^{1,2}|_{1,2}|=)?[A-Ga-g][,']*(?:\d+)?(?:\/+\d*)?-?|[zxZX]\d*(?:\/+\d*)?/g;
@@ -866,7 +979,7 @@ function parseTune(block) {
 }
 
 function countTuneMeasures(block) {
-  let body = extractMusicBody(block);
+  let body = expandABCRepeats(extractMusicBody(block));
   body = body.replace(/\[(?:K|M|L):[^\]]*\]/gi, " ");
 
   const measures = body.split(/::|:\|:|\|:|:\||\|\]|\[\||\|\||\|/);

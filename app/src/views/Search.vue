@@ -71,6 +71,11 @@ import store from '@/services/store';
 import eventBus from '@/eventBus';
 import { mdiMagnify, mdiTimerOutline, mdiTimerOffOutline } from '@mdi/js';
 
+const ALLOWED_PARENT_ORIGINS = [
+    'https://jensisjensis.github.io',
+    'http://localhost:8080',
+];
+
 export default {
     name: 'SearchView',
 
@@ -86,6 +91,7 @@ export default {
             textQuery: '',
             offlineButton: true,
             indexLoaded: store.state.indexLoaded,
+            pendingFolkwikiMessages: [],
 
             icons: {
                 magnify: mdiMagnify,
@@ -98,19 +104,103 @@ export default {
     created: function () {
         eventBus.$emit('parentViewActivated');
 
+        window.addEventListener('message', this.handleFolkwikiMessage);
+        eventBus.$on('searchError', this.onSearchError);
+
         if (!this.indexLoaded) {
-            eventBus.$on('indexLoaded', () => {
-                this.indexLoaded = true;
-            });
+            eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        eventBus.$on('searchError', (errorMsg) => {
-            this.snackbar = true;
-            this.snackbarText = errorMsg || 'An error occurred';
-        });
+        // Benachrichtigt den Parent, dass der Message-Listener registriert ist.
+        // Diese Nachricht enthält keine Suchdaten; der Parent muss die Origin prüfen.
+        if (window.parent !== window) {
+            window.parent.postMessage(
+                { type: 'folkwiki:ready' },
+                '*',
+            );
+        }
+    },
+
+    beforeDestroy: function () {
+        window.removeEventListener('message', this.handleFolkwikiMessage);
+        eventBus.$off('indexLoaded', this.onIndexLoaded);
+        eventBus.$off('searchError', this.onSearchError);
     },
 
     methods: {
+        onIndexLoaded() {
+            this.indexLoaded = true;
+            eventBus.$off('indexLoaded', this.onIndexLoaded);
+
+            const pendingMessages = this.pendingFolkwikiMessages.slice();
+            this.pendingFolkwikiMessages = [];
+
+            pendingMessages.forEach((pending) => {
+                this.runFolkwikiContourQuery(pending.message, pending.origin);
+            });
+        },
+
+        onSearchError(errorMsg) {
+            this.snackbar = true;
+            this.snackbarText = errorMsg || 'An error occurred';
+        },
+
+        handleFolkwikiMessage(event) {
+            if (!ALLOWED_PARENT_ORIGINS.includes(event.origin)) return;
+            if (event.source !== window.parent) return;
+
+            const message = event.data;
+
+            if (!message || message.type !== 'folkwiki:search') return;
+            if (typeof message.contour !== 'string' || !message.contour.trim()) return;
+            if (typeof message.requestId !== 'string' || !message.requestId) return;
+
+            if (!this.indexLoaded) {
+                this.pendingFolkwikiMessages.push({
+                    message: {
+                        ...message,
+                        contour: message.contour.trim(),
+                    },
+                    origin: event.origin,
+                });
+                return;
+            }
+
+            this.runFolkwikiContourQuery(
+                {
+                    ...message,
+                    contour: message.contour.trim(),
+                },
+                event.origin,
+            );
+        },
+
+        async runFolkwikiContourQuery(message, targetOrigin) {
+            try {
+                const results = await ffBackend.runTranscriptionQuery(message.contour);
+
+                window.parent.postMessage(
+                    {
+                        type: 'folkwiki:results',
+                        requestId: message.requestId,
+                        results,
+                    },
+                    targetOrigin,
+                );
+            } catch (error) {
+                window.parent.postMessage(
+                    {
+                        type: 'folkwiki:error',
+                        requestId: message.requestId,
+                        error: error && error.message
+                            ? error.message
+                            : 'Contour search failed',
+                    },
+                    targetOrigin,
+                );
+            }
+        },
+
         nameQuery() {
             if (this.textQuery.length < 2) {
                 this.snackbar = true;

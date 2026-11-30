@@ -1,8 +1,18 @@
 <?php
 declare(strict_types=1);
 
+$startedAt = microtime(true);
+$bytesRead = 0;
+$abcFiles = [];
+
 if (PHP_SAPI !== 'cli') {
     @set_time_limit(0);
+
+    // Verhindert, dass der Browser eine alte Update-Ausgabe aus dem Cache zeigt.
+    header('Content-Type: text/html; charset=UTF-8');
+    header('Cache-Control: no-store, no-cache, must-revalidate, max-age=0');
+    header('Pragma: no-cache');
+    header('Expires: 0');
 }
 
 /*
@@ -323,6 +333,196 @@ function extractMusicBody(string $block): string
 
     return cleanMusicLines($selectedLines);
 }
+
+/**
+ * Schreibt einfache ABC-Wiederholungen aus, bevor der Contour-Parser läuft.
+ *
+ * Unterstützt:
+ *   |: ... :|
+ *   |: ... |1 ... :|2 ...
+ *
+ * Die ABC-Datei wird dabei nicht verändert. Die Funktion baut nur eine
+ * ausgeschriebene Musikzeile für die anschließende Contour-Berechnung.
+ */
+function expandABCRepeats(string $music, string $title = 'Tune'): string
+{
+    $barPattern = '~::|:\|[ \t]*[12]?|\|:[ \t]*[12]?|\|[ \t]*[12]?|\[\||\|\]|\|\|~';
+
+    preg_match_all($barPattern, $music, $matches, PREG_OFFSET_CAPTURE);
+
+    $bars = [];
+    $position = 0;
+
+    foreach ($matches[0] as [$marker, $offset]) {
+        $bars[] = [
+            'text' => substr($music, $position, $offset - $position),
+            'marker' => $marker,
+        ];
+        $position = $offset + strlen($marker);
+    }
+
+    $tail = substr($music, $position);
+    if ($tail !== '' || $bars === []) {
+        $bars[] = [
+            'text' => $tail,
+            'marker' => '',
+        ];
+    }
+
+    $clearMarkers = static function (array $items): array {
+        return array_map(
+            static fn(array $bar): array => [
+                'text' => $bar['text'],
+                'marker' => '',
+            ],
+            $items
+        );
+    };
+
+    $passes = 0;
+    $maximumPasses = 100;
+
+    while ($passes < $maximumPasses) {
+        $passes++;
+        $openIndex = null;
+
+        foreach ($bars as $index => $bar) {
+            if (str_contains($bar['marker'], '|:')) {
+                $openIndex = $index;
+                break;
+            }
+        }
+
+        if ($openIndex === null) {
+            break;
+        }
+
+        // Zuerst nach einer ersten/zweiten Endung suchen.
+        $firstEndingIndex = null;
+        $repeatCloseIndex = null;
+
+        for ($index = $openIndex + 1; $index < count($bars); $index++) {
+            if ($firstEndingIndex === null &&
+                preg_match('/^\|[ \t]*1/', $bars[$index]['marker'])) {
+                $firstEndingIndex = $index;
+                continue;
+            }
+
+            if ($firstEndingIndex !== null &&
+                preg_match('/^:\|[ \t]*2/', $bars[$index]['marker'])) {
+                $repeatCloseIndex = $index;
+                break;
+            }
+        }
+
+        if ($firstEndingIndex !== null && $repeatCloseIndex !== null) {
+            /*
+             * Das zweite Ende läuft bis zum nächsten |: oder bis zum Tune-Ende.
+             * Falls ein weiteres |: folgt, bleibt es für den nächsten Durchlauf
+             * als Marker erhalten.
+             */
+            $secondEndingEnd = count($bars) - 1;
+            $nextOpenIndex = null;
+
+            for ($index = $repeatCloseIndex + 1; $index < count($bars); $index++) {
+                if (str_contains($bars[$index]['marker'], '|:')) {
+                    $secondEndingEnd = $index;
+                    $nextOpenIndex = $index;
+                    break;
+                }
+            }
+
+            $prefix = $clearMarkers(array_slice($bars, 0, $openIndex + 1));
+
+            $common = $clearMarkers(array_slice(
+                $bars,
+                $openIndex + 1,
+                $firstEndingIndex - $openIndex
+            ));
+
+            $firstEnding = $clearMarkers(array_slice(
+                $bars,
+                $firstEndingIndex + 1,
+                $repeatCloseIndex - $firstEndingIndex
+            ));
+
+            $secondEnding = array_slice(
+                $bars,
+                $repeatCloseIndex + 1,
+                $secondEndingEnd - $repeatCloseIndex
+            );
+
+            if ($nextOpenIndex !== null) {
+                // Der Marker des nächsten Wiederholungsabschnitts bleibt erhalten.
+                $secondEnding = array_merge(
+                    $clearMarkers(array_slice($secondEnding, 0, -1)),
+                    [$bars[$nextOpenIndex]]
+                );
+            } else {
+                $secondEnding = $clearMarkers($secondEnding);
+            }
+
+            $suffixStart = $secondEndingEnd + 1;
+            $suffix = array_slice($bars, $suffixStart);
+
+            $bars = array_merge(
+                $prefix,
+                $common,
+                $firstEnding,
+                $common,
+                $secondEnding,
+                $suffix
+            );
+
+            continue;
+        }
+
+        // Einfache Wiederholung |: ... :|
+        $repeatCloseIndex = null;
+
+        for ($index = $openIndex + 1; $index < count($bars); $index++) {
+            if (preg_match('/^:\|/', $bars[$index]['marker']) &&
+                !preg_match('/^:\|[ \t]*2/', $bars[$index]['marker'])) {
+                $repeatCloseIndex = $index;
+                break;
+            }
+        }
+
+        if ($repeatCloseIndex === null) {
+            // Nicht geschlossene Wiederholung: bis zum Ende des Musiktextes lesen.
+            $repeatCloseIndex = count($bars) - 1;
+        }
+
+        $prefix = $clearMarkers(array_slice($bars, 0, $openIndex + 1));
+        $repeatedSection = $clearMarkers(array_slice(
+            $bars,
+            $openIndex + 1,
+            $repeatCloseIndex - $openIndex
+        ));
+        $suffix = array_slice($bars, $repeatCloseIndex + 1);
+
+        $bars = array_merge(
+            $prefix,
+            $repeatedSection,
+            $repeatedSection,
+            $suffix
+        );
+    }
+
+    if ($passes >= $maximumPasses) {
+        throw new RuntimeException(
+            "{$title}: Wiederholungen konnten nicht vollständig aufgelöst werden."
+        );
+    }
+
+    $expandedBars = array_map(
+        static fn(array $bar): string => $bar['text'],
+        $bars
+    );
+
+    return implode('|', $expandedBars);
+}
+
 function parseNoteToken(string $token): ?array
 {
     if (!preg_match(
@@ -639,7 +839,6 @@ final class NoMelodyNotesException extends RuntimeException
 {
 }
 
-
 function parseTune(string $block): array
 {
     preg_match_all('/^\s*T\s*:\s*(.*)$/mi', $block, $titleMatches);
@@ -713,7 +912,9 @@ function parseTune(string $block): array
     $lastRhythmItem = null;
 
     $events = [];
-    $body = extractMusicBody($block);
+
+    // Wiederholungen werden vor dem bisherigen Noten- und Contour-Parser aufgelöst.
+    $body = expandABCRepeats(extractMusicBody($block), $title);
 
     $tokenPattern = <<<'REGEX'
 ~\[K:[^\]]+\]|\[L:[^\]]+\]|\[M:[^\]]+\]|\[[^\]]*\]\d*(?:/+\d*)?-?|\|:|:\||:\|:|\|\]|\[\||\|\||\||\(\d+(?::\d+(?::\d+)?)?|[<>]+|(?:\^{1,2}|_{1,2}|=)?[A-Ga-g][,']*(?:\d+)?(?:/+\d*)?-?|[zxZX]\d*(?:/+\d*)?~
@@ -1113,13 +1314,13 @@ function buildIndex(stdClass $index, array $sources, string $dance): array
             try {
                 $tune = parseTune($block);
                 $measureCount = countTuneMeasures($block);
+
                 if ($measureCount < 4) {
                     removePositionEntries($index, $existingByPosition, $positionKey);
                     $report[] = 'ÜBERSPRUNGEN ' . $tunebook .
                         ': nur ' . $measureCount . ' Takt(e); mindestens 4 erforderlich.';
                     continue;
                 }
-
 
                 /*
                  * Entferne den alten Eintrag an dieser Position vor der
@@ -1230,6 +1431,8 @@ try {
             fail('Konnte ABC-Datei nicht lesen: ' . basename($path));
         }
 
+        $bytesRead += strlen($text);
+
         $sources[] = [
             'text' => $text,
             'tunebook' => basename($path),
@@ -1274,26 +1477,31 @@ try {
         static fn(string $line): bool => str_starts_with($line, 'OK ')
     ));
 
+    $elapsedSeconds = microtime(true) - $startedAt;
+
     $pageTitle = 'ABC-Update abgeschlossen';
     $summary = [
         'Verarbeitete ABC-Dateien: ' . count($abcFiles),
+        'Eingelesene ABC-Daten: ' . number_format($bytesRead, 0, ',', '.') . ' Bytes',
         'Erfolgreiche Tunes: ' . $successCount,
         'Fehler: ' . $errorCount,
         'Übersprungene Tunes: ' . count(array_filter(
             $report,
             static fn(string $line): bool => str_starts_with($line, 'ÜBERSPRUNGEN ')
         )),
+        'Laufzeit: ' . number_format($elapsedSeconds, 3, ',', '.') . ' Sekunden',
         'Zeitstempel: ' . $meta->v,
     ];
 } catch (Throwable $error) {
+    $elapsedSeconds = microtime(true) - $startedAt;
     $pageTitle = 'Fehler beim ABC-Update';
-    $summary = [];
+    $summary = [
+        'ABC-Dateien gefunden: ' . count($abcFiles),
+        'Eingelesene ABC-Daten: ' . number_format($bytesRead, 0, ',', '.') . ' Bytes',
+        'Laufzeit: ' . number_format($elapsedSeconds, 3, ',', '.') . ' Sekunden',
+    ];
     $report = ['FEHLER ' . $error->getMessage()];
     $errorCount = 1;
-}
-
-if (PHP_SAPI !== 'cli') {
-    header('Content-Type: text/html; charset=UTF-8');
 }
 
 echo '<!doctype html>';
