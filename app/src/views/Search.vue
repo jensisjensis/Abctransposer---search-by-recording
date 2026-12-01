@@ -64,12 +64,17 @@
 </template>
 
 <script>
+import Vue from 'vue';
 import RecorderButton from '@/components/RecorderButton';
 import ffBackend from '@/services/backend';
 import audioService from '@/services/audio';
 import store from '@/services/store';
 import eventBus from '@/eventBus';
-import { mdiMagnify, mdiTimerOutline, mdiTimerOffOutline } from '@mdi/js';
+import {
+    mdiMagnify,
+    mdiTimerOutline,
+    mdiTimerOffOutline,
+} from '@mdi/js';
 
 const ALLOWED_PARENT_ORIGINS = [
     'https://jensisjensis.github.io',
@@ -83,7 +88,7 @@ export default {
         RecorderButton,
     },
 
-    data: function () {
+    data() {
         return {
             snackbar: null,
             snackbarText: null,
@@ -101,7 +106,7 @@ export default {
         };
     },
 
-    created: function () {
+    created() {
         eventBus.$emit('parentViewActivated');
 
         window.addEventListener('message', this.handleFolkwikiMessage);
@@ -111,18 +116,30 @@ export default {
             eventBus.$on('indexLoaded', this.onIndexLoaded);
         }
 
-        // Benachrichtigt den Parent, dass der Message-Listener registriert ist.
-        // Diese Nachricht enthält keine Suchdaten; der Parent muss die Origin prüfen.
+        // Sende Ready-Signale nur an erlaubte Origins.
+        // Der Browser stellt sie nur zu, wenn die Origin des Parents passt.
         if (window.parent !== window) {
-            window.parent.postMessage(
-                { type: 'folkwiki:ready' },
-                '*',
-            );
+            ALLOWED_PARENT_ORIGINS.forEach((origin) => {
+                window.parent.postMessage(
+                    { type: 'folkwiki:ready' },
+                    origin,
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'abctransposer:ready-for-folkwiki-results',
+                    },
+                    origin,
+                );
+            });
         }
     },
 
-    beforeDestroy: function () {
-        window.removeEventListener('message', this.handleFolkwikiMessage);
+    beforeDestroy() {
+        window.removeEventListener(
+            'message',
+            this.handleFolkwikiMessage,
+        );
         eventBus.$off('indexLoaded', this.onIndexLoaded);
         eventBus.$off('searchError', this.onSearchError);
     },
@@ -132,11 +149,16 @@ export default {
             this.indexLoaded = true;
             eventBus.$off('indexLoaded', this.onIndexLoaded);
 
-            const pendingMessages = this.pendingFolkwikiMessages.slice();
+            const pendingMessages =
+                this.pendingFolkwikiMessages.slice();
+
             this.pendingFolkwikiMessages = [];
 
             pendingMessages.forEach((pending) => {
-                this.runFolkwikiContourQuery(pending.message, pending.origin);
+                this.runFolkwikiContourQuery(
+                    pending.message,
+                    pending.origin,
+                );
             });
         },
 
@@ -151,33 +173,69 @@ export default {
 
             const message = event.data;
 
-            if (!message || message.type !== 'folkwiki:search') return;
-            if (typeof message.contour !== 'string' || !message.contour.trim()) return;
-            if (typeof message.requestId !== 'string' || !message.requestId) return;
+            if (!message || typeof message !== 'object') return;
+
+            // Folkwiki Results.vue can send its local results to this iframe.
+            if (message.type === 'folkwiki:additional-results') {
+                if (!Array.isArray(message.results)) return;
+
+                // Vue.set keeps the newly added state property reactive in Vue 2.
+                Vue.set(
+                    store.state,
+                    'folkwikiResults',
+                    message.results,
+                );
+
+                // Lets a mounted view/component react to the received results.
+                eventBus.$emit(
+                    'folkwikiAdditionalResults',
+                    message.results,
+                );
+
+                return;
+            }
+
+            // Handle Folkwiki's contour-search request.
+            if (message.type !== 'folkwiki:search') return;
+
+            if (
+                typeof message.contour !== 'string' ||
+                !message.contour.trim()
+            ) {
+                return;
+            }
+
+            if (
+                typeof message.requestId !== 'string' ||
+                !message.requestId
+            ) {
+                return;
+            }
+
+            const normalizedMessage = {
+                ...message,
+                contour: message.contour.trim(),
+            };
 
             if (!this.indexLoaded) {
                 this.pendingFolkwikiMessages.push({
-                    message: {
-                        ...message,
-                        contour: message.contour.trim(),
-                    },
+                    message: normalizedMessage,
                     origin: event.origin,
                 });
                 return;
             }
 
             this.runFolkwikiContourQuery(
-                {
-                    ...message,
-                    contour: message.contour.trim(),
-                },
+                normalizedMessage,
                 event.origin,
             );
         },
 
         async runFolkwikiContourQuery(message, targetOrigin) {
             try {
-                const results = await ffBackend.runTranscriptionQuery(message.contour);
+                const results = await ffBackend.runTranscriptionQuery(
+                    message.contour,
+                );
 
                 window.parent.postMessage(
                     {
@@ -229,8 +287,14 @@ export default {
 
                 console.time('file-upload');
                 const file = e.target.files[0];
+
+                if (!file) {
+                    return;
+                }
+
                 const url = URL.createObjectURL(file);
-                const audioData = await audioService.urlToTimeDomainData(url);
+                const audioData =
+                    await audioService.urlToTimeDomainData(url);
                 console.timeEnd('file-upload');
 
                 console.time('feed-pcm-signal');
@@ -238,8 +302,8 @@ export default {
                 console.timeEnd('feed-pcm-signal');
 
                 await ffBackend.submitFilledBuffer();
-            } catch (e) {
-                console.error(e);
+            } catch (error) {
+                console.error(error);
             } finally {
                 store.setSearchState(store.searchStates.READY);
             }

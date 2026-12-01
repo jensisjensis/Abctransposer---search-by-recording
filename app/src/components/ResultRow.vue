@@ -2,7 +2,7 @@
 <template>
     <a
         class="result-link"
-        :href="asturTradUrl || null"
+        :href="externalUrl || asturTradUrl || null"
         target="_blank"
         rel="noopener noreferrer"
     >
@@ -85,6 +85,11 @@ export default {
         },
         score: {
             type: Number,
+            default: null,
+            required: false
+        },
+        externalUrl: {
+            type: String,
             default: null,
             required: false
         }
@@ -184,6 +189,7 @@ export default {
   overflow: visible;
   transform: translateY(-3px);
 }
+
 .title-row {
   min-width: 0;
 }

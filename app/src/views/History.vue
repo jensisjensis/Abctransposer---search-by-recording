@@ -32,40 +32,97 @@ export default {
         HistoryRow,
     },
 
-    data: function () {
+    data() {
         return {
             historyItems: [],
             historyRowsProps: [],
         };
     },
 
-    created: function () {
+    created() {
         eventBus.$emit('parentViewActivated');
 
         store.getHistoryItems().then((historyItems) => {
             this.historyItems = historyItems.filter(
-                historyItem => historyItem.result && !historyItem.result.contour
+                historyItem =>
+                    historyItem.result &&
+                    !historyItem.result.contour,
             );
 
-            this.historyRowsProps = this.historyItems.map((historyItem) => {
-                const result = historyItem.result || {};
-                const setting = result.setting || {};
-                const url = tuneUrl(setting);
+            this.historyRowsProps = this.historyItems.map(
+                (historyItem) => {
+                    const result = historyItem.result || {};
+                    const setting = result.setting || {};
 
-                return {
-                    name: utils.parseDisplayableName(result.displayName),
-                    aliases: (result.aliases || []).map(alias =>
-                        utils.parseDisplayableName(alias)
-                    ),
-                    descriptor: utils.parseDisplayableDescription(setting),
-                    timestamp: historyItem.timestamp,
-                    url: url || '',
-                };
-            });
+                    const directUrl =
+                        result.page_url ||
+                        result.pageUrl ||
+                        result.url ||
+                        setting.page_url ||
+                        setting.pageUrl ||
+                        setting.url;
+
+                    const pageId =
+                        result.folkwikiPageId ||
+                        result.folkwiki_page_id ||
+                        result.pageId ||
+                        result.page_id ||
+                        result.setting_id ||
+                        result.settingID ||
+                        result.I ||
+                        result.i ||
+                        result.info ||
+                        setting.folkwikiPageId ||
+                        setting.folkwiki_page_id ||
+                        setting.pageId ||
+                        setting.page_id ||
+                        setting.setting_id ||
+                        setting.settingID ||
+                        setting.I ||
+                        setting.i ||
+                        setting.info;
+
+                    const folkwikiUrl =
+                        pageId != null &&
+                        /^\d+$/.test(String(pageId).trim())
+                            ? `http://www.folkwiki.se/Musik/${String(pageId).trim()}`
+                            : '';
+
+                    const url =
+                        (
+                            typeof directUrl === 'string' &&
+                            directUrl.trim()
+                        ) ||
+                        folkwikiUrl ||
+                        tuneUrl(setting) ||
+                        '';
+
+                    const displayName =
+                        result.display_name ||
+                        result.displayName ||
+                        result.name ||
+                        setting.display_name ||
+                        setting.displayName ||
+                        '';
+
+                    const aliases = Array.isArray(result.aliases)
+                        ? result.aliases.map(alias =>
+                            utils.parseDisplayableName(alias)
+                        )
+                        : [];
+
+                    return {
+                        name: utils.parseDisplayableName(displayName),
+                        aliases,
+                        descriptor:
+                            utils.parseDisplayableDescription(setting),
+                        timestamp: historyItem.timestamp,
+                        url,
+                    };
+                },
+            );
         });
     },
-
-    methods: {}
 };
 </script>
 

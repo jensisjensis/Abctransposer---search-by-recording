@@ -153,8 +153,11 @@ class FFBackend {
             }
         }
 
+        // Save the contour so Results.vue can send it to Folkwiki.
+        store.state.lastContour = contour;
+
         // If we have limited the recording time, then the query will probably
-        //  be short, and so it's sensible to run a search query. Users can
+        //  be short, and so it is sensible to run a search query. Users can
         //  disable the automatic querying if they desire, for example if
         //  transcribing a new and/or long tune to sheet music.
         const doQuery = !store.userSettings.advancedMode;
@@ -174,16 +177,18 @@ class FFBackend {
                 'highest_score': highestScore,
             }).then();
 
-            // No point proceeding if not a single sensible note was found...
             if (highestScore === 0) {
-                eventBus.$emit('searchError', 'Could not detect any music');
-                store.setSearchState(store.searchStates.READY);
-                return;
+                // Continue to Results so the Folkwiki iframe can search
+                // this contour even when Abctransposer has no local match.
+                console.debug(
+                    'No local match found; continuing to Results for Folkwiki search.'
+                );
+            } else {
+                console.debug('results', queryResults.map(
+                    r => `${r.display_name} ${r.score.toFixed(3)} (${r.transposition >= 0 ? '+' : ''}${r.transposition} st)`
+                ));
             }
 
-            console.debug('results', queryResults.map(
-                r => `${r.display_name} ${r.score.toFixed(3)} (${r.transposition >= 0 ? '+' : ''}${r.transposition} st)`
-            ));
             store.state.lastResults = queryResults;
 
             router.push({
@@ -197,6 +202,9 @@ class FFBackend {
         }));
 
         if (!doQuery) {
+            // Avoid showing results from a previous search in advanced mode.
+            store.state.lastResults = [];
+
             router.push({
                 name: 'results'
             });

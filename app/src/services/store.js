@@ -2,9 +2,7 @@
 // Vuex is overkill for out needs. Use a very simple global object store for
 //  very basic state management.
 import eventBus from '@/eventBus.js';
-import {get,
-    set
-} from 'idb-keyval';
+import { get, set } from 'idb-keyval';
 import {
     logEvent
 } from 'firebase/analytics';
@@ -22,6 +20,7 @@ class Store {
         this.state = {
             indexLoaded: false,
             lastResults: [],
+            lastContour: null,
             lastTimer: null,
             backendVersion: 'not loaded',
             tuneIndexVersion: 'not loaded'
