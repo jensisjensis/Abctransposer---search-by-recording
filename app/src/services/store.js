@@ -57,14 +57,42 @@ class Store {
     async addToHistory(tuneHistoryItem) {
         let historyItems = await get('historyItems') || [];
 
-        if (tuneHistoryItem.result.setting && tuneHistoryItem.result.setting.tune_id) {
-            let newTuneID = tuneHistoryItem.result.setting.tune_id;
-            for (let [i, oldHistoryItem] of historyItems.entries()) {
-                if (oldHistoryItem.result.setting && oldHistoryItem.result.setting.tune_id === newTuneID) {
-                    historyItems.splice(i, 1);
-                    break;
+        const newResult = tuneHistoryItem && tuneHistoryItem.result
+            ? tuneHistoryItem.result
+            : {};
+        const newSetting = newResult.setting || {};
+        const newUrl = typeof newResult.url === 'string'
+            ? newResult.url.trim()
+            : '';
+        const newTuneID = newSetting.tune_id;
+
+        if (newUrl) {
+            // Deduplicate external results by their URL.
+            historyItems = historyItems.filter((oldHistoryItem) => {
+                const oldResult = oldHistoryItem && oldHistoryItem.result
+                    ? oldHistoryItem.result
+                    : {};
+                const oldUrl = typeof oldResult.url === 'string'
+                    ? oldResult.url.trim()
+                    : '';
+
+                return oldUrl !== newUrl;
+            });
+        } else if (newTuneID != null) {
+            // Deduplicate local results by their tune ID.
+            historyItems = historyItems.filter((oldHistoryItem) => {
+                const oldResult = oldHistoryItem && oldHistoryItem.result
+                    ? oldHistoryItem.result
+                    : {};
+                const oldSetting = oldResult.setting || {};
+
+                // Keep external entries separate from local entries.
+                if (oldResult.url) {
+                    return true;
                 }
-            }
+
+                return String(oldSetting.tune_id) !== String(newTuneID);
+            });
         }
 
         historyItems.unshift(tuneHistoryItem);

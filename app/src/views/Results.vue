@@ -55,10 +55,51 @@
             </v-list>
         </section>
 
+        <section
+            v-if="spillefolkResults.length || spillefolkSearchError"
+            class="external-results"
+        >
+            <h2 class="my-2">
+                Additional matches from Spillefolk
+            </h2>
+
+            <p
+                v-if="spillefolkSearchError"
+                class="external-error"
+            >
+                {{ spillefolkSearchError }}
+            </p>
+
+            <v-list
+                v-if="spillefolkResults.length"
+                class="resultsTable"
+            >
+                <ResultRow
+                    v-for="(result, index) in spillefolkResults"
+                    :key="getResultKey(result, `spillefolk-${index}`)"
+                    :setting="result.setting || {}"
+                    :display-name="result.display_name || result.displayName || ''"
+                    :aliases="result.aliases || []"
+                    :setting-i-d="getSettingID(result)"
+                    :score="result.score"
+                    :external-url="getSpillefolkUrl(result)"
+                />
+            </v-list>
+        </section>
+
         <iframe
             ref="folkwikiFrame"
             title="Folkwiki contour search"
             src="https://jensisjensis.github.io/folkwiki-rec/"
+            class="hidden-search-frame"
+            tabindex="-1"
+            aria-hidden="true"
+        />
+
+        <iframe
+            ref="spillefolkFrame"
+            title="Spillefolk contour search"
+            src="https://jensisjensis.github.io/spillefolk-rec/"
             class="hidden-search-frame"
             tabindex="-1"
             aria-hidden="true"
@@ -70,7 +111,7 @@
 import ResultRow from '@/components/ResultRow';
 import store from '@/services/store';
 
-const FOLKWIKI_ORIGIN = 'https://jensisjensis.github.io';
+const EXTERNAL_APP_ORIGIN = 'https://jensisjensis.github.io';
 
 export default {
     name: 'SearchesView',
@@ -88,18 +129,23 @@ export default {
             folkwikiRequestId: null,
             folkwikiResults: [],
             folkwikiSearchError: '',
+
+            spillefolkReady: false,
+            spillefolkRequestId: null,
+            spillefolkResults: [],
+            spillefolkSearchError: '',
         };
     },
 
     created() {
-        // Register before the iframe sends its ready message.
-        window.addEventListener('message', this.handleFolkwikiMessage);
+        // Listen before either iframe sends its ready message.
+        window.addEventListener('message', this.handleExternalMessage);
     },
 
     beforeDestroy() {
         window.removeEventListener(
             'message',
-            this.handleFolkwikiMessage,
+            this.handleExternalMessage,
         );
     },
 
@@ -186,60 +232,120 @@ export default {
             return null;
         },
 
-        handleFolkwikiMessage(event) {
-            const frame = this.$refs.folkwikiFrame;
-            const fromExpectedFrame =
-                !!frame && event.source === frame.contentWindow;
+        getSpillefolkUrl(result) {
+            const setting = result.setting || {};
 
-            // Log before validation so rejected messages are diagnosable too.
-            console.log('[Folkwiki iframe] message received:', {
-                origin: event.origin,
-                expectedOrigin: FOLKWIKI_ORIGIN,
-                fromExpectedFrame,
-                type: event.data && event.data.type,
-                data: event.data,
-            });
+            // Prefer a complete URL if one is included in the result.
+            const directUrl =
+                result.url ||
+                result.page_url ||
+                result.pageUrl ||
+                setting.url ||
+                setting.page_url ||
+                setting.pageUrl;
 
-            // Accept messages only from the expected Folkwiki iframe.
-            if (event.origin !== FOLKWIKI_ORIGIN) {
-                console.warn(
-                    '[Folkwiki iframe] rejected message: unexpected origin',
-                    event.origin,
+            if (
+                typeof directUrl === 'string' &&
+                directUrl.trim()
+            ) {
+                return directUrl.trim();
+            }
+
+            // Spillefolk tune links use the tune/setting ID as the key.
+            const tuneId =
+                result.tune_id ||
+                result.tuneId ||
+                result.setting_id ||
+                result.settingID ||
+                setting.tune_id ||
+                setting.tuneId ||
+                setting.setting_id ||
+                setting.settingID;
+
+            if (tuneId != null && String(tuneId).trim()) {
+                return (
+                    'https://www.spillefolk.dk/nodesamling/visnode.php?key=' +
+                    encodeURIComponent(String(tuneId).trim())
                 );
+            }
+
+            console.warn(
+                '[Spillefolk] Treffer enthält keine erkannte URL oder Tune-ID:',
+                result,
+            );
+
+            return null;
+        },
+
+        handleExternalMessage(event) {
+            if (event.origin !== EXTERNAL_APP_ORIGIN) {
                 return;
             }
 
-            if (!fromExpectedFrame) {
+            const folkwikiFrame = this.$refs.folkwikiFrame;
+            const spillefolkFrame = this.$refs.spillefolkFrame;
+
+            let sourceName = null;
+
+            if (
+                folkwikiFrame &&
+                event.source === folkwikiFrame.contentWindow
+            ) {
+                sourceName = 'folkwiki';
+            } else if (
+                spillefolkFrame &&
+                event.source === spillefolkFrame.contentWindow
+            ) {
+                sourceName = 'spillefolk';
+            }
+
+            // Accept messages only from one of the two expected iframes.
+            if (!sourceName) {
                 console.warn(
-                    '[Folkwiki iframe] rejected message: source is not the Folkwiki iframe',
+                    '[External iframe] rejected message: source is not an expected iframe',
                 );
                 return;
             }
 
             const message = event.data;
+
             if (!message || typeof message !== 'object') {
                 console.warn(
-                    '[Folkwiki iframe] rejected message: invalid message data',
+                    `[${sourceName}] rejected message: invalid message data`,
                 );
                 return;
             }
 
+            console.log(`[${sourceName} iframe] message received:`, {
+                origin: event.origin,
+                type: message.type,
+                data: message,
+            });
+
+            // Both apps currently use this ready-message type.
+            // event.source above identifies which iframe sent it.
             if (
                 message.type ===
                 'folkwiki:ready-for-abctransposer-search'
             ) {
-                this.folkwikiReady = true;
+                if (sourceName === 'folkwiki') {
+                    this.folkwikiReady = true;
+                } else {
+                    this.spillefolkReady = true;
+                }
 
                 console.log(
-                    '[Folkwiki iframe] ready signal received; checking contour',
+                    `[${sourceName} iframe] ready signal received; checking contour`,
                 );
 
-                this.sendContourToFolkwiki();
+                this.sendContourToSource(sourceName);
                 return;
             }
 
-            // Folkwiki Results.vue may send its own results without a requestId.
+            // Preserve Folkwiki's optional legacy result message.
+            // These results may arrive without a requestId.
             if (
+                sourceName === 'folkwiki' &&
                 message.type === 'folkwiki:additional-results' &&
                 Array.isArray(message.results)
             ) {
@@ -258,13 +364,17 @@ export default {
                 return;
             }
 
-            // Search responses must belong to the active request.
-            if (message.requestId !== this.folkwikiRequestId) {
+            const expectedRequestId = sourceName === 'folkwiki'
+                ? this.folkwikiRequestId
+                : this.spillefolkRequestId;
+
+            // Ignore responses from old or unrelated requests.
+            if (message.requestId !== expectedRequestId) {
                 console.warn(
-                    '[Folkwiki iframe] ignored message with non-matching requestId:',
+                    `[${sourceName} iframe] ignored message with non-matching requestId:`,
                     {
                         received: message.requestId,
-                        expected: this.folkwikiRequestId,
+                        expected: expectedRequestId,
                         type: message.type,
                     },
                 );
@@ -275,93 +385,128 @@ export default {
                 message.type === 'abctransposer:results' &&
                 Array.isArray(message.results)
             ) {
-                this.folkwikiResults = message.results;
-                this.folkwikiSearchError = '';
+                if (sourceName === 'folkwiki') {
+                    this.folkwikiResults = message.results;
+                    this.folkwikiSearchError = '';
+                } else {
+                    this.spillefolkResults = message.results;
+                    this.spillefolkSearchError = '';
+                }
 
                 console.log(
-                    '[Folkwiki iframe] search results received:',
+                    `[${sourceName} iframe] search results received:`,
                     message.results.length,
                 );
 
                 console.log(
-                    '[Folkwiki] Treffer vollständig:',
+                    `[${sourceName}] Treffer vollständig:`,
                     JSON.stringify(message.results, null, 2),
                 );
                 return;
             }
 
             if (message.type === 'abctransposer:error') {
-                this.folkwikiSearchError =
-                    message.error || 'Folkwiki contour search failed';
+                const errorMessage =
+                    message.error ||
+                    `${sourceName} contour search failed`;
+
+                if (sourceName === 'folkwiki') {
+                    this.folkwikiSearchError = errorMessage;
+                } else {
+                    this.spillefolkSearchError = errorMessage;
+                }
 
                 console.error(
-                    '[Folkwiki iframe] search failed:',
-                    this.folkwikiSearchError,
+                    `[${sourceName} iframe] search failed:`,
+                    errorMessage,
                 );
             }
         },
 
-        sendContourToFolkwiki() {
+        sendContourToSource(sourceName) {
+            const isFolkwiki = sourceName === 'folkwiki';
+
+            const ready = isFolkwiki
+                ? this.folkwikiReady
+                : this.spillefolkReady;
+
+            const requestId = isFolkwiki
+                ? this.folkwikiRequestId
+                : this.spillefolkRequestId;
+
             const contour =
                 store.state.lastContour ||
                 this.lastContour;
 
-            console.log('[Folkwiki iframe] send check:', {
-                ready: this.folkwikiReady,
-                requestId: this.folkwikiRequestId,
+            console.log(`[${sourceName} iframe] send check:`, {
+                ready,
+                requestId,
                 storeContour: store.state.lastContour,
                 componentContour: this.lastContour,
                 contourToSend: contour,
             });
 
-            if (!this.folkwikiReady) {
+            if (!ready) {
                 console.warn(
-                    '[Folkwiki iframe] not sending: iframe is not ready',
+                    `[${sourceName} iframe] not sending: iframe is not ready`,
                 );
                 return;
             }
 
-            if (this.folkwikiRequestId) {
+            if (requestId) {
                 console.warn(
-                    '[Folkwiki iframe] not sending: a request was already sent',
-                    this.folkwikiRequestId,
+                    `[${sourceName} iframe] not sending: a request was already sent`,
+                    requestId,
                 );
                 return;
             }
 
             if (typeof contour !== 'string' || !contour.trim()) {
                 console.warn(
-                    '[Folkwiki iframe] ready, but no contour is available. ' +
+                    `[${sourceName} iframe] ready, but no contour is available. ` +
                     'Set store.state.lastContour before navigating to Results.',
                 );
                 return;
             }
 
-            const frame = this.$refs.folkwikiFrame;
+            const frame = isFolkwiki
+                ? this.$refs.folkwikiFrame
+                : this.$refs.spillefolkFrame;
+
             if (!frame || !frame.contentWindow) {
                 console.warn(
-                    '[Folkwiki iframe] iframe window is not available yet.',
+                    `[${sourceName} iframe] iframe window is not available yet.`,
                 );
                 return;
             }
 
-            this.folkwikiRequestId =
-                `${Date.now()}-${Math.random().toString(36).slice(2)}`;
+            const newRequestId =
+                `${sourceName}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+
+            if (isFolkwiki) {
+                this.folkwikiRequestId = newRequestId;
+                this.folkwikiResults = [];
+                this.folkwikiSearchError = '';
+            } else {
+                this.spillefolkRequestId = newRequestId;
+                this.spillefolkResults = [];
+                this.spillefolkSearchError = '';
+            }
 
             const searchMessage = {
                 type: 'abctransposer:search',
-                requestId: this.folkwikiRequestId,
+                requestId: newRequestId,
                 contour: contour.trim(),
             };
 
             console.log(
-                '[Folkwiki iframe] sending contour search:',
+                `[${sourceName} iframe] sending contour search:`,
                 searchMessage,
             );
 
             frame.contentWindow.postMessage(
                 searchMessage,
-                FOLKWIKI_ORIGIN,
+                EXTERNAL_APP_ORIGIN,
             );
         },
     },

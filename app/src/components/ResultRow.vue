@@ -161,7 +161,8 @@ export default {
                 settingID: this.settingID,
                 setting: this.setting,
                 displayName: this.displayName,
-                aliases: this.aliases
+                aliases: this.aliases,
+                url: this.externalUrl
             }));
         }
     }

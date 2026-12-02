@@ -54,13 +54,14 @@ export default {
                     const result = historyItem.result || {};
                     const setting = result.setting || {};
 
+                    // Prefer the URL explicitly saved by ResultRow.
                     const directUrl =
+                        result.url ||
                         result.page_url ||
                         result.pageUrl ||
-                        result.url ||
+                        setting.url ||
                         setting.page_url ||
-                        setting.pageUrl ||
-                        setting.url;
+                        setting.pageUrl;
 
                     const pageId =
                         result.folkwikiPageId ||
