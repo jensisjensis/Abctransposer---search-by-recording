@@ -24,38 +24,6 @@
         </p>
 
         <section
-            v-if="folkwikiResults.length || folkwikiSearchError"
-            class="external-results"
-        >
-            <h2 class="my-2">
-                Additional matches from Folkwiki
-            </h2>
-
-            <p
-                v-if="folkwikiSearchError"
-                class="external-error"
-            >
-                {{ folkwikiSearchError }}
-            </p>
-
-            <v-list
-                v-if="folkwikiResults.length"
-                class="resultsTable"
-            >
-                <ResultRow
-                    v-for="(result, index) in folkwikiResults"
-                    :key="getResultKey(result, `folkwiki-${index}`)"
-                    :setting="result.setting || {}"
-                    :display-name="result.display_name || result.displayName || ''"
-                    :aliases="result.aliases || []"
-                    :setting-i-d="getSettingID(result)"
-                    :score="result.score"
-                    :external-url="getFolkwikiUrl(result)"
-                />
-            </v-list>
-        </section>
-
-        <section
             v-if="spillefolkResults.length || spillefolkSearchError"
             class="external-results"
         >
@@ -83,6 +51,38 @@
                     :setting-i-d="getSettingID(result)"
                     :score="result.score"
                     :external-url="getSpillefolkUrl(result)"
+                />
+            </v-list>
+        </section>
+
+        <section
+            v-if="folkwikiResults.length || folkwikiSearchError"
+            class="external-results"
+        >
+            <h2 class="my-2">
+                Additional matches from Folkwiki
+            </h2>
+
+            <p
+                v-if="folkwikiSearchError"
+                class="external-error"
+            >
+                {{ folkwikiSearchError }}
+            </p>
+
+            <v-list
+                v-if="folkwikiResults.length"
+                class="resultsTable"
+            >
+                <ResultRow
+                    v-for="(result, index) in folkwikiResults"
+                    :key="getResultKey(result, `folkwiki-${index}`)"
+                    :setting="result.setting || {}"
+                    :display-name="result.display_name || result.displayName || ''"
+                    :aliases="result.aliases || []"
+                    :setting-i-d="getSettingID(result)"
+                    :score="result.score"
+                    :external-url="getFolkwikiUrl(result)"
                 />
             </v-list>
         </section>
