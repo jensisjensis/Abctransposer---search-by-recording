@@ -9,7 +9,7 @@
             class="resultsTable"
         >
             <ResultRow
-                v-for="(result, index) in lastResults"
+                v-for="(result, index) in displayedResults"
                 :key="getResultKey(result, `local-${index}`)"
                 :setting="result.setting || {}"
                 :display-name="result.display_name || result.displayName || ''"
@@ -28,7 +28,8 @@
             class="external-results"
         >
             <h2 class="my-2">
-                Additional matches from Spillefolk
+                Additional matches from
+                <span class="external-source-name">Spillefolk</span>
             </h2>
 
             <p
@@ -43,7 +44,7 @@
                 class="resultsTable"
             >
                 <ResultRow
-                    v-for="(result, index) in spillefolkResults"
+                    v-for="(result, index) in displayedSpillefolkResults"
                     :key="getResultKey(result, `spillefolk-${index}`)"
                     :setting="result.setting || {}"
                     :display-name="result.display_name || result.displayName || ''"
@@ -60,7 +61,8 @@
             class="external-results"
         >
             <h2 class="my-2">
-                Additional matches from Folkwiki
+                Additional matches from
+                <span class="external-source-name">Folkwiki</span>
             </h2>
 
             <p
@@ -75,7 +77,7 @@
                 class="resultsTable"
             >
                 <ResultRow
-                    v-for="(result, index) in folkwikiResults"
+                    v-for="(result, index) in displayedFolkwikiResults"
                     :key="getResultKey(result, `folkwiki-${index}`)"
                     :setting="result.setting || {}"
                     :display-name="result.display_name || result.displayName || ''"
@@ -135,6 +137,20 @@ export default {
             spillefolkResults: [],
             spillefolkSearchError: '',
         };
+    },
+
+    computed: {
+        displayedResults() {
+            return this.lastResults.slice(0, 3);
+        },
+
+        displayedSpillefolkResults() {
+            return this.spillefolkResults.slice(0, 3);
+        },
+
+        displayedFolkwikiResults() {
+            return this.folkwikiResults.slice(0, 3);
+        },
     },
 
     created() {
@@ -516,6 +532,10 @@ export default {
 <style scoped>
 .external-results {
     margin-top: 2rem;
+}
+
+.external-source-name {
+    color: #d4135b;
 }
 
 .external-error {
