@@ -4,17 +4,29 @@
             Abctransposer - search by recording
         </router-link>
 
-        <RecorderButton
-            ref="recorderButton"
-            class="mx-auto my-xl-5 pt-5"
-            @clickFileUpload="$refs.fileUpload.click()"
-        />
+        <div
+            class="recorder-drop-zone"
+            :class="{ 'is-dragging': dragActive }"
+            @dragover.prevent="handleAudioDragOver"
+            @dragleave="handleAudioDragLeave"
+            @drop.prevent="handleAudioDrop"
+        >
+            <RecorderButton
+                ref="recorderButton"
+                class="mx-auto my-xl-5 pt-5"
+                @clickFileUpload="$refs.fileUpload.click()"
+            />
+
+            <p class="drop-hint">
+                or drag &amp; drop audio-file
+            </p>
+        </div>
 
         <input
             id="audio-upload"
             ref="fileUpload"
             type="file"
-            accept="audio/*"
+            accept="audio/*,.mp3,.wav,.ogg,.oga,.opus,.m4a,.aac,.flac,.wma,.aiff,.aif,.webm,.3gp"
             style="display: none"
             @change="audioFileChanged"
         >
@@ -97,6 +109,7 @@ export default {
             offlineButton: true,
             indexLoaded: store.state.indexLoaded,
             pendingFolkwikiMessages: [],
+            dragActive: false,
 
             icons: {
                 magnify: mdiMagnify,
@@ -140,6 +153,7 @@ export default {
             'message',
             this.handleFolkwikiMessage,
         );
+
         eventBus.$off('indexLoaded', this.onIndexLoaded);
         eventBus.$off('searchError', this.onSearchError);
     },
@@ -168,25 +182,34 @@ export default {
         },
 
         handleFolkwikiMessage(event) {
-            if (!ALLOWED_PARENT_ORIGINS.includes(event.origin)) return;
-            if (event.source !== window.parent) return;
+            if (!ALLOWED_PARENT_ORIGINS.includes(event.origin)) {
+                return;
+            }
+
+            if (event.source !== window.parent) {
+                return;
+            }
 
             const message = event.data;
 
-            if (!message || typeof message !== 'object') return;
+            if (!message || typeof message !== 'object') {
+                return;
+            }
 
-            // Folkwiki Results.vue can send its local results to this iframe.
+            // Folkwiki Results.vue kann seine lokalen Ergebnisse
+            // an dieses iframe senden.
             if (message.type === 'folkwiki:additional-results') {
-                if (!Array.isArray(message.results)) return;
+                if (!Array.isArray(message.results)) {
+                    return;
+                }
 
-                // Vue.set keeps the newly added state property reactive in Vue 2.
+                // Vue.set macht die neue Eigenschaft in Vue 2 reaktiv.
                 Vue.set(
                     store.state,
                     'folkwikiResults',
                     message.results,
                 );
 
-                // Lets a mounted view/component react to the received results.
                 eventBus.$emit(
                     'folkwikiAdditionalResults',
                     message.results,
@@ -195,8 +218,10 @@ export default {
                 return;
             }
 
-            // Handle Folkwiki's contour-search request.
-            if (message.type !== 'folkwiki:search') return;
+            // Folkwikis Kontursuchanfrage verarbeiten.
+            if (message.type !== 'folkwiki:search') {
+                return;
+            }
 
             if (
                 typeof message.contour !== 'string' ||
@@ -259,18 +284,29 @@ export default {
             }
         },
 
-        nameQuery() {
-            if (this.textQuery.length < 2) {
+        async nameQuery() {
+            const query = String(this.textQuery || '').trim();
+
+            if (query.length < 2) {
                 this.snackbar = true;
                 this.snackbarText = 'The search query is too short';
                 return;
             }
 
-            ffBackend.runNameQuery(this.textQuery).then((results) => {
+            try {
+                const results = await ffBackend.runNameQuery(query);
+
                 store.state.lastResults = results;
                 this.$router.push({ name: 'results' });
                 eventBus.$emit('childViewActivated');
-            });
+            } catch (error) {
+                console.error(error);
+                this.snackbar = true;
+                this.snackbarText =
+                    error && error.message
+                        ? error.message
+                        : 'The name search failed';
+            }
         },
 
         placeholderMethod() {
@@ -281,30 +317,122 @@ export default {
             store.userSettings.advancedMode = mode;
         },
 
-        async audioFileChanged(e) {
+        handleAudioDragOver() {
+            this.dragActive = true;
+        },
+
+        handleAudioDragLeave(event) {
+            // Der Drag-Zustand bleibt aktiv, wenn der Mauszeiger
+            // zwischen Elementen innerhalb des Drop-Bereichs wechselt.
+            const nextElement = event.relatedTarget;
+
+            if (
+                nextElement &&
+                event.currentTarget.contains(nextElement)
+            ) {
+                return;
+            }
+
+            this.dragActive = false;
+        },
+
+        async handleAudioDrop(event) {
+            this.dragActive = false;
+
+            const files =
+                event.dataTransfer &&
+                event.dataTransfer.files;
+
+            const file = files && files.length
+                ? files[0]
+                : null;
+
+            if (!file) {
+                return;
+            }
+
+            const audioExtensions =
+                /\.(mp3|wav|ogg|oga|opus|m4a|aac|flac|wma|aiff|aif|webm|3gp)$/i;
+
+            const isAudioFile =
+                (
+                    typeof file.type === 'string' &&
+                    file.type.startsWith('audio/')
+                ) ||
+                audioExtensions.test(file.name || '');
+
+            if (!isAudioFile) {
+                this.snackbar = true;
+                this.snackbarText =
+                    'Please drop an audio file, such as an MP3 or WAV.';
+                return;
+            }
+
+            await this.processAudioFile(file);
+        },
+
+        async audioFileChanged(event) {
+            const file =
+                event.target &&
+                event.target.files &&
+                event.target.files[0];
+
+            // Ermöglicht, dieselbe Datei später erneut auszuwählen.
+            if (event.target) {
+                event.target.value = '';
+            }
+
+            if (!file) {
+                return;
+            }
+
+            await this.processAudioFile(file);
+        },
+
+        async processAudioFile(file) {
+            let audioUrl = null;
+
             try {
                 store.setSearchState(store.searchStates.WORKING);
 
                 console.time('file-upload');
-                const file = e.target.files[0];
 
-                if (!file) {
-                    return;
-                }
+                audioUrl = URL.createObjectURL(file);
 
-                const url = URL.createObjectURL(file);
                 const audioData =
-                    await audioService.urlToTimeDomainData(url);
+                    await audioService.urlToTimeDomainData(audioUrl);
+
                 console.timeEnd('file-upload');
 
                 console.time('feed-pcm-signal');
+
                 await ffBackend.feedEntirePCMSignal(audioData);
+
                 console.timeEnd('feed-pcm-signal');
 
                 await ffBackend.submitFilledBuffer();
+
+                // Bei deaktiviertem Advanced-Modus nur den
+                // bestbewerteten Treffer auf der Ergebnisseite zeigen.
+                if (
+                    !store.userSettings.advancedMode &&
+                    Array.isArray(store.state.lastResults)
+                ) {
+                    store.state.lastResults =
+                        store.state.lastResults.slice(0, 1);
+                }
             } catch (error) {
                 console.error(error);
+                this.snackbar = true;
+                this.snackbarText =
+                    error && error.message
+                        ? error.message
+                        : 'The audio file could not be processed.';
             } finally {
+                if (audioUrl) {
+                    URL.revokeObjectURL(audioUrl);
+                }
+
                 store.setSearchState(store.searchStates.READY);
             }
         },
@@ -321,6 +449,30 @@ export default {
     font-weight: bold;
     color: inherit;
     text-decoration: none;
+}
+
+.recorder-drop-zone {
+    position: relative;
+    margin: 0 auto;
+    padding: 0.5rem;
+    border: 2px dashed transparent;
+    border-radius: 12px;
+    transition:
+        background-color 0.2s ease,
+        border-color 0.2s ease;
+}
+
+.recorder-drop-zone.is-dragging {
+    border-color: #d4135b;
+    background-color: rgba(212, 19, 91, 0.08);
+}
+
+.drop-hint {
+    margin: 10px 0 1rem;
+    text-align: center;
+    color: #666;
+    font-size: 0.9rem;
+    pointer-events: none;
 }
 
 .tuneProgress {
