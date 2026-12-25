@@ -2,7 +2,7 @@
 <template>
     <a
         class="result-link"
-        :href="externalUrl || asturTradUrl || null"
+        :href="resultUrl"
         target="_blank"
         rel="noopener noreferrer"
     >
@@ -92,12 +92,31 @@ export default {
             type: String,
             default: null,
             required: false
+        },
+        source: {
+            type: String,
+            default: 'abctransposer',
+            required: false
         }
     },
 
     computed: {
         asturTradUrl: function () {
             return tuneUrl(this.setting);
+        },
+
+        resultUrl: function () {
+            if (this.externalUrl) {
+                return this.externalUrl;
+            }
+
+            // Akkerboom-IDs dürfen nicht als lokale
+            // Abctransposer-IDs interpretiert werden.
+            if (this.source === 'akkerboom') {
+                return null;
+            }
+
+            return this.asturTradUrl || null;
         },
 
         descriptor: function () {
@@ -162,7 +181,7 @@ export default {
                 setting: this.setting,
                 displayName: this.displayName,
                 aliases: this.aliases,
-                url: this.externalUrl
+                url: this.resultUrl
             }));
         }
     }
