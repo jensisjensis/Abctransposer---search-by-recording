@@ -110,9 +110,9 @@ export default {
                 return this.externalUrl;
             }
 
-            // Akkerboom-IDs dürfen nicht als lokale
-            // Abctransposer-IDs interpretiert werden.
-            if (this.source === 'akkerboom') {
+            // Externe Treffer nie als lokale Abctransposer-Treffer
+            // verlinken, wenn keine externe URL vorhanden ist.
+            if (this.source !== 'abctransposer') {
                 return null;
             }
 

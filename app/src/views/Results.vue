@@ -10,7 +10,7 @@
         >
             <ResultRow
                 v-for="(result, index) in displayedResults"
-                :key="getResultKey(result, `local-${index}`)"
+                :key="`local-${getResultKey(result, index)}-${index}`"
                 :setting="result.setting || {}"
                 :display-name="result.display_name || result.displayName || ''"
                 :aliases="Array.isArray(result.aliases) ? result.aliases : []"
@@ -19,113 +19,57 @@
             />
         </v-list>
 
+        <p v-else-if="lastSearchType === 'name'">
+            No local name matches found for "{{ lastNameQuery }}".
+        </p>
+
         <p v-else>
             Record audio to search the melody database.
         </p>
 
-        <section
-            v-if="spillefolkResults.length || spillefolkSearchError"
-            class="external-results"
-        >
-            <h2 class="my-2">
-                Additional matches from
-                <span class="external-source-name">Spillefolk</span>
-            </h2>
-
-            <p
-                v-if="spillefolkSearchError"
-                class="external-error"
+        <template v-for="source in partnerSources">
+            <section
+                v-if="getSourceResults(source.name).length || getSourceError(source.name)"
+                :key="`${source.name}-results`"
+                class="external-results"
             >
-                {{ spillefolkSearchError }}
-            </p>
+                <h2 class="my-2">
+                    Additional matches from
+                    <span class="external-source-name">
+                        {{ source.label }}
+                    </span>
+                </h2>
 
-            <v-list
-                v-if="spillefolkResults.length"
-                class="resultsTable"
-            >
-                <ResultRow
-                    v-for="(result, index) in displayedSpillefolkResults"
-                    :key="getResultKey(result, `spillefolk-${index}`)"
-                    :setting="result.setting || {}"
-                    :display-name="result.display_name || result.displayName || ''"
-                    :aliases="Array.isArray(result.aliases) ? result.aliases : []"
-                    :setting-i-d="getSettingID(result)"
-                    :score="result.score"
-                    :external-url="getSpillefolkUrl(result)"
-                />
-            </v-list>
-        </section>
+                <p
+                    v-if="getSourceError(source.name)"
+                    class="external-error"
+                >
+                    {{ getSourceError(source.name) }}
+                </p>
 
-        <section
-            v-if="folkwikiResults.length || folkwikiSearchError"
-            class="external-results"
-        >
-            <h2 class="my-2">
-                Additional matches from
-                <span class="external-source-name">Folkwiki</span>
-            </h2>
-
-            <p
-                v-if="folkwikiSearchError"
-                class="external-error"
-            >
-                {{ folkwikiSearchError }}
-            </p>
-
-            <v-list
-                v-if="folkwikiResults.length"
-                class="resultsTable"
-            >
-                <ResultRow
-                    v-for="(result, index) in displayedFolkwikiResults"
-                    :key="getResultKey(result, `folkwiki-${index}`)"
-                    :setting="result.setting || {}"
-                    :display-name="result.display_name || result.displayName || ''"
-                    :aliases="Array.isArray(result.aliases) ? result.aliases : []"
-                    :setting-i-d="getSettingID(result)"
-                    :score="result.score"
-                    :external-url="getFolkwikiUrl(result)"
-                />
-            </v-list>
-        </section>
-
-        <section
-            v-if="akkerboomResults.length || akkerboomSearchError"
-            class="external-results"
-        >
-            <h2 class="my-2">
-                Additional matches from
-                <span class="external-source-name">Akkerboom Spelmanslag</span>
-            </h2>
-
-            <p
-                v-if="akkerboomSearchError"
-                class="external-error"
-            >
-                {{ akkerboomSearchError }}
-            </p>
-
-            <v-list
-                v-if="akkerboomResults.length"
-                class="resultsTable"
-            >
-                <ResultRow
-                    v-for="(result, index) in displayedAkkerboomResults"
-                    :key="getResultKey(result, `akkerboom-${index}`)"
-                    :setting="getAkkerboomDisplaySetting(result)"
-                    :display-name="result.display_name || result.displayName || ''"
-                    :aliases="Array.isArray(result.aliases) ? result.aliases : []"
-                    :setting-i-d="getAkkerboomDisplaySettingID(result)"
-                    :score="result.score"
-                    :external-url="getAkkerboomUrl(result)"
-                    source="akkerboom"
-                />
-            </v-list>
-        </section>
+                <v-list
+                    v-if="getSourceResults(source.name).length"
+                    class="resultsTable"
+                >
+                    <ResultRow
+                        v-for="(result, index) in getDisplayedSourceResults(source.name)"
+                        :key="`${source.name}-${getResultKey(result, index)}-${index}`"
+                        :setting="getExternalDisplaySetting(result, source.name)"
+                        :display-name="result.display_name || result.displayName || ''"
+                        :aliases="Array.isArray(result.aliases) ? result.aliases : []"
+                        :setting-i-d="getExternalDisplaySettingID(result, source.name)"
+                        :score="result.score"
+                        :external-url="getExternalUrl(result, source.name)"
+                        :source="source.name"
+                    />
+                </v-list>
+            </section>
+        </template>
 
         <iframe
+            v-if="!isEmbedded"
             ref="folkwikiFrame"
-            title="Folkwiki contour search"
+            title="Folkwiki search"
             src="https://jensisjensis.github.io/folkwiki-rec/"
             class="hidden-search-frame"
             tabindex="-1"
@@ -133,8 +77,9 @@
         />
 
         <iframe
+            v-if="!isEmbedded"
             ref="spillefolkFrame"
-            title="Spillefolk contour search"
+            title="Spillefolk search"
             src="https://jensisjensis.github.io/spillefolk-rec/"
             class="hidden-search-frame"
             tabindex="-1"
@@ -142,8 +87,9 @@
         />
 
         <iframe
+            v-if="!isEmbedded"
             ref="akkerboomFrame"
-            title="Akkerboom contour search"
+            title="Akkerboom search"
             src="https://jensisjensis.github.io/akkerboom-rec/"
             class="hidden-search-frame"
             tabindex="-1"
@@ -158,6 +104,42 @@ import store from '@/services/store';
 
 const EXTERNAL_APP_ORIGIN = 'https://jensisjensis.github.io';
 
+const PARTNER_SOURCES = [
+    {
+        name: 'spillefolk',
+        label: 'Spillefolk',
+    },
+    {
+        name: 'folkwiki',
+        label: 'Folkwiki',
+    },
+    {
+        name: 'akkerboom',
+        label: 'Akkerboom Spelmanslag',
+    },
+];
+
+function isRecord(value) {
+    return value !== null &&
+        typeof value === 'object' &&
+        !Array.isArray(value);
+}
+
+function firstNonEmpty(values) {
+    return values.find(
+        (value) =>
+            (typeof value === 'string' ||
+                typeof value === 'number') &&
+            String(value).trim() !== '',
+    );
+}
+
+function validResults(results) {
+    return Array.isArray(results)
+        ? results.filter(isRecord)
+        : [];
+}
+
 export default {
     name: 'SearchesView',
 
@@ -167,10 +149,20 @@ export default {
 
     data() {
         return {
-            lastResults: Array.isArray(store.state.lastResults)
-                ? store.state.lastResults
-                : [],
+            lastResults: validResults(store.state.lastResults),
             lastContour: store.state.lastContour || null,
+            lastSearchType: store.state.lastSearchType === 'name'
+                ? 'name'
+                : 'contour',
+            lastNameQuery: typeof store.state.lastNameQuery === 'string'
+                ? store.state.lastNameQuery
+                : '',
+
+            // Eingebettete Anwendungen erzeugen keine weiteren
+            // Partner-iframes.
+            isEmbedded: window.parent !== window,
+
+            partnerSources: PARTNER_SOURCES,
 
             folkwikiReady: false,
             folkwikiRequestId: null,
@@ -191,24 +183,14 @@ export default {
 
     computed: {
         displayedResults() {
-            return this.lastResults.slice(0, 3);
-        },
-
-        displayedSpillefolkResults() {
-            return this.spillefolkResults.slice(0, 3);
-        },
-
-        displayedFolkwikiResults() {
-            return this.folkwikiResults.slice(0, 3);
-        },
-
-        displayedAkkerboomResults() {
-            return this.akkerboomResults.slice(0, 3);
+            return this.lastSearchType === 'name'
+                ? this.lastResults
+                : this.lastResults.slice(0, 3);
         },
     },
 
     created() {
-        // Listener vor den Ready-Nachrichten der iframes registrieren.
+        // Listener vor der Erzeugung der iframes registrieren.
         window.addEventListener('message', this.handleExternalMessage);
     },
 
@@ -220,346 +202,349 @@ export default {
     },
 
     methods: {
+        getSourceResults(sourceName) {
+            return this[`${sourceName}Results`] || [];
+        },
+
+        getSourceError(sourceName) {
+            return this[`${sourceName}SearchError`] || '';
+        },
+
+        getDisplayedSourceResults(sourceName) {
+            const results = this.getSourceResults(sourceName);
+
+            // Keine UI-Begrenzung bei Titelsuchen.
+            return this.lastSearchType === 'name'
+                ? results
+                : results.slice(0, 3);
+        },
+
+        getResultSetting(result) {
+            return isRecord(result) && isRecord(result.setting)
+                ? result.setting
+                : {};
+        },
+
         getSettingID(result) {
-            if (!result || typeof result !== 'object') {
+            if (!isRecord(result)) {
                 return null;
             }
 
-            if (result.settingID != null) {
-                return String(result.settingID);
-            }
+            const setting = this.getResultSetting(result);
 
-            if (result.setting_id != null) {
-                return String(result.setting_id);
-            }
+            const settingID = firstNonEmpty([
+                result.settingID,
+                result.setting_id,
+                setting.settingID,
+                setting.setting_id,
+                result.tune_id,
+                result.tuneId,
+                setting.tune_id,
+                setting.tuneId,
+            ]);
 
-            const setting = result.setting || {};
-
-            if (setting.tune_id != null) {
-                return String(setting.tune_id);
-            }
-
-            return null;
+            return settingID !== undefined
+                ? String(settingID).trim()
+                : null;
         },
 
         getResultKey(result, fallback) {
-            const setting = result && result.setting
-                ? result.setting
-                : {};
+            return this.getSettingID(result) || String(fallback);
+        },
 
-            return this.getSettingID(result) ||
-                setting.tune_id ||
-                fallback;
+        getDirectExternalUrl(result) {
+            if (!isRecord(result)) {
+                return null;
+            }
+
+            const setting = this.getResultSetting(result);
+
+            const candidates = [
+                result.url,
+                result.externalUrl,
+                result.external_url,
+                result.page_url,
+                result.pageUrl,
+                setting.url,
+                setting.externalUrl,
+                setting.external_url,
+                setting.page_url,
+                setting.pageUrl,
+            ];
+
+            for (const candidate of candidates) {
+                if (
+                    typeof candidate !== 'string' ||
+                    !candidate.trim()
+                ) {
+                    continue;
+                }
+
+                try {
+                    const parsedUrl = new URL(candidate.trim());
+
+                    if (
+                        parsedUrl.protocol === 'https:' ||
+                        parsedUrl.protocol === 'http:'
+                    ) {
+                        return parsedUrl.href;
+                    }
+                } catch (error) {
+                    // Nächsten Kandidaten prüfen.
+                }
+            }
+
+            return null;
         },
 
         getFolkwikiUrl(result) {
-            const setting = result.setting || {};
-
-            const directUrl =
-                result.page_url ||
-                result.pageUrl ||
-                result.url ||
-                setting.page_url ||
-                setting.pageUrl ||
-                setting.url;
-
-            if (
-                typeof directUrl === 'string' &&
-                directUrl.trim()
-            ) {
-                return directUrl.trim();
+            if (!isRecord(result)) {
+                return null;
             }
 
-            const pageId =
-                result.folkwikiPageId ||
-                result.folkwiki_page_id ||
-                result.pageId ||
-                result.page_id ||
-                result.setting_id ||
-                result.settingID ||
-                result.I ||
-                result.i ||
-                result.info ||
-                setting.folkwikiPageId ||
-                setting.folkwiki_page_id ||
-                setting.pageId ||
-                setting.page_id ||
-                setting.setting_id ||
-                setting.settingID ||
-                setting.I ||
-                setting.i ||
-                setting.info;
+            const directUrl = this.getDirectExternalUrl(result);
 
-            if (
-                pageId != null &&
-                /^\d+$/.test(String(pageId).trim())
-            ) {
-                return `http://www.folkwiki.se/Musik/${String(pageId).trim()}`;
+            if (directUrl) {
+                return directUrl;
             }
 
-            console.warn(
-                '[Folkwiki] Treffer enthält keine erkannte URL oder Seiten-ID:',
-                result,
+            const setting = this.getResultSetting(result);
+
+            const candidates = [
+                result.folkwikiPageId,
+                result.folkwiki_page_id,
+                result.pageId,
+                result.page_id,
+                result.setting_id,
+                result.settingID,
+                result.I,
+                result.i,
+                result.info,
+                setting.folkwikiPageId,
+                setting.folkwiki_page_id,
+                setting.pageId,
+                setting.page_id,
+                setting.setting_id,
+                setting.settingID,
+                setting.I,
+                setting.i,
+                setting.info,
+            ];
+
+            // Ein ungeeigneter früher Kandidat darf eine spätere,
+            // gültige numerische Folkwiki-ID nicht verdecken.
+            const pageId = candidates.find(
+                (value) =>
+                    (typeof value === 'string' ||
+                        typeof value === 'number') &&
+                    /^\d+$/.test(String(value).trim()),
             );
 
-            return null;
+            return pageId !== undefined
+                ? 'https://www.folkwiki.se/Musik/' +
+                    encodeURIComponent(String(pageId).trim())
+                : null;
         },
 
         getSpillefolkUrl(result) {
-            const setting = result.setting || {};
-
-            const directUrl =
-                result.url ||
-                result.page_url ||
-                result.pageUrl ||
-                setting.url ||
-                setting.page_url ||
-                setting.pageUrl;
-
-            if (
-                typeof directUrl === 'string' &&
-                directUrl.trim()
-            ) {
-                return directUrl.trim();
+            if (!isRecord(result)) {
+                return null;
             }
 
-            const tuneId =
-                result.tune_id ||
-                result.tuneId ||
-                result.setting_id ||
-                result.settingID ||
-                setting.tune_id ||
-                setting.tuneId ||
-                setting.setting_id ||
-                setting.settingID;
+            const directUrl = this.getDirectExternalUrl(result);
 
-            if (tuneId != null && String(tuneId).trim()) {
-                return (
-                    'https://www.spillefolk.dk/nodesamling/visnode.php?key=' +
+            if (directUrl) {
+                return directUrl;
+            }
+
+            const setting = this.getResultSetting(result);
+
+            const tuneId = firstNonEmpty([
+                result.tune_id,
+                result.tuneId,
+                result.setting_id,
+                result.settingID,
+                setting.tune_id,
+                setting.tuneId,
+                setting.setting_id,
+                setting.settingID,
+            ]);
+
+            return tuneId !== undefined
+                ? 'https://www.spillefolk.dk/nodesamling/visnode.php?key=' +
                     encodeURIComponent(String(tuneId).trim())
-                );
-            }
-
-            console.warn(
-                '[Spillefolk] Treffer enthält keine erkannte URL oder Tune-ID:',
-                result,
-            );
-
-            return null;
+                : null;
         },
 
         getAkkerboomUrl(result) {
-            if (!result || typeof result !== 'object') {
-                return null;
+            // Akkerboom muss eine vollständige Treffer-URL liefern.
+            return this.getDirectExternalUrl(result);
+        },
+
+        getExternalUrl(result, sourceName) {
+            if (sourceName === 'folkwiki') {
+                return this.getFolkwikiUrl(result);
             }
 
-            const setting = result.setting || {};
-            const directUrl =
-                result.url ||
-                result.externalUrl ||
-                result.external_url ||
-                setting.url ||
-                setting.externalUrl ||
-                setting.external_url;
-
-            if (
-                typeof directUrl !== 'string' ||
-                !directUrl.trim()
-            ) {
-                return null;
+            if (sourceName === 'spillefolk') {
+                return this.getSpillefolkUrl(result);
             }
 
-            try {
-                const parsedUrl = new URL(directUrl.trim());
-
-                if (
-                    parsedUrl.protocol === 'https:' ||
-                    parsedUrl.protocol === 'http:'
-                ) {
-                    return parsedUrl.href;
-                }
-            } catch (error) {
-                console.warn(
-                    '[Akkerboom] Treffer enthält eine ungültige URL:',
-                    directUrl,
-                );
+            if (sourceName === 'akkerboom') {
+                return this.getAkkerboomUrl(result);
             }
 
             return null;
         },
 
-        getAkkerboomDisplaySetting(result) {
+        getExternalDisplaySetting(result, sourceName) {
             const setting = {
-                ...((result && result.setting) || {}),
+                ...this.getResultSetting(result),
             };
 
-            // Ohne externe URL keine fremde ID als lokale Tune-ID nutzen.
-            if (!this.getAkkerboomUrl(result)) {
+            if (!this.getExternalUrl(result, sourceName)) {
+                // Keine fremden IDs an eine lokale Linkermittlung
+                // weiterreichen, wenn die externe URL fehlt.
                 delete setting.tune_id;
+                delete setting.tuneId;
+                delete setting.settingID;
+                delete setting.setting_id;
             }
 
             return setting;
         },
 
-        getAkkerboomDisplaySettingID(result) {
-            // Akkerboom-IDs nicht als lokale Abctransposer-IDs interpretieren.
-            return this.getAkkerboomUrl(result)
+        getExternalDisplaySettingID(result, sourceName) {
+            return this.getExternalUrl(result, sourceName)
                 ? this.getSettingID(result)
                 : null;
         },
 
+        getSourceFrame(sourceName) {
+            return this.$refs[`${sourceName}Frame`];
+        },
+
         handleExternalMessage(event) {
-            if (event.origin !== EXTERNAL_APP_ORIGIN) {
+            if (
+                this.isEmbedded ||
+                event.origin !== EXTERNAL_APP_ORIGIN
+            ) {
                 return;
             }
 
-            const sources = [
-                {
-                    name: 'folkwiki',
-                    frame: this.$refs.folkwikiFrame,
-                },
-                {
-                    name: 'spillefolk',
-                    frame: this.$refs.spillefolkFrame,
-                },
-                {
-                    name: 'akkerboom',
-                    frame: this.$refs.akkerboomFrame,
-                },
-            ];
+            // Die gemeinsame GitHub-Pages-Origin allein genügt nicht.
+            const source = this.partnerSources.find((entry) => {
+                const frame = this.getSourceFrame(entry.name);
 
-            const source = sources.find(
-                (entry) =>
-                    entry.frame &&
-                    event.source === entry.frame.contentWindow,
-            );
+                return frame &&
+                    event.source === frame.contentWindow;
+            });
 
-            // Die Origin allein genügt nicht: Das konkrete iframe muss stimmen.
-            if (!source) {
+            if (!source || !isRecord(event.data)) {
                 return;
             }
 
             const message = event.data;
+            const sourceName = source.name;
 
-            if (!message || typeof message !== 'object') {
-                return;
-            }
+            const readyMessageTypes = [
+                // Bestehendes gemeinsames Kontur-Protokoll.
+                'folkwiki:ready-for-abctransposer-search',
 
-            // Alle drei Apps verwenden derzeit denselben Ready-Typ;
-            // event.source identifiziert, welches iframe bereit ist.
-            if (
-                message.type ===
-                'folkwiki:ready-for-abctransposer-search'
-            ) {
-                if (source.name === 'folkwiki') {
-                    this.folkwikiReady = true;
-                } else if (source.name === 'spillefolk') {
-                    this.spillefolkReady = true;
-                } else {
-                    this.akkerboomReady = true;
-                }
+                // Zusätzlich unterstützte quellenspezifische Signale.
+                `${sourceName}:ready-for-abctransposer-search`,
+                `${sourceName}:ready-for-search`,
+            ];
 
-                this.sendContourToSource(source.name);
-                return;
-            }
-
-            // Bestehende optionale Folkwiki-Legacy-Nachricht beibehalten.
-            if (
-                source.name === 'folkwiki' &&
-                message.type === 'folkwiki:additional-results' &&
-                Array.isArray(message.results)
-            ) {
-                this.folkwikiResults = message.results;
-                this.folkwikiSearchError = '';
+            if (readyMessageTypes.includes(message.type)) {
+                this[`${sourceName}Ready`] = true;
+                this.sendSearchToSource(sourceName);
                 return;
             }
 
             const expectedRequestId =
-                source.name === 'folkwiki'
-                    ? this.folkwikiRequestId
-                    : source.name === 'spillefolk'
-                        ? this.spillefolkRequestId
-                        : this.akkerboomRequestId;
+                this[`${sourceName}RequestId`];
 
-            // Antworten ohne aktuelle Anfrage-ID oder von älteren Anfragen
-            // nicht übernehmen.
-            if (!expectedRequestId) {
-                return;
-            }
-
-            if (message.requestId !== expectedRequestId) {
-                return;
-            }
-
+            // Auch Legacy-Ergebnisse ohne passende requestId werden
+            // nicht übernommen.
             if (
-                message.type === 'abctransposer:results' &&
-                Array.isArray(message.results)
+                !expectedRequestId ||
+                message.requestId !== expectedRequestId
             ) {
-                if (source.name === 'folkwiki') {
-                    this.folkwikiResults = message.results;
-                    this.folkwikiSearchError = '';
-                } else if (source.name === 'spillefolk') {
-                    this.spillefolkResults = message.results;
-                    this.spillefolkSearchError = '';
-                } else {
-                    this.akkerboomResults = message.results;
-                    this.akkerboomSearchError = '';
-                }
-
                 return;
             }
 
-            if (message.type === 'abctransposer:error') {
-                const errorMessage =
-                    message.error ||
-                    `${source.name} contour search failed`;
+            const isNameSearch = this.lastSearchType === 'name';
 
-                if (source.name === 'folkwiki') {
-                    this.folkwikiSearchError = errorMessage;
-                } else if (source.name === 'spillefolk') {
-                    this.spillefolkSearchError = errorMessage;
-                } else {
-                    this.akkerboomSearchError = errorMessage;
+            const expectedResultsType = isNameSearch
+                ? `${sourceName}:name-results`
+                : 'abctransposer:results';
+
+            const expectedErrorType = isNameSearch
+                ? `${sourceName}:name-error`
+                : 'abctransposer:error';
+
+            if (message.type === expectedResultsType) {
+                if (!Array.isArray(message.results)) {
+                    this[`${sourceName}Results`] = [];
+                    this[`${sourceName}SearchError`] =
+                        `${source.label} returned an invalid results format`;
+                    return;
                 }
+
+                this[`${sourceName}Results`] =
+                    validResults(message.results);
+
+                this[`${sourceName}SearchError`] = '';
+                return;
+            }
+
+            if (message.type === expectedErrorType) {
+                this[`${sourceName}Results`] = [];
+                this[`${sourceName}SearchError`] =
+                    typeof message.error === 'string' &&
+                    message.error.trim()
+                        ? message.error.trim()
+                        : `${source.label} search failed`;
             }
         },
 
-        sendContourToSource(sourceName) {
-            const ready =
-                sourceName === 'folkwiki'
-                    ? this.folkwikiReady
-                    : sourceName === 'spillefolk'
-                        ? this.spillefolkReady
-                        : this.akkerboomReady;
+        sendSearchToSource(sourceName) {
+            const source = this.partnerSources.find(
+                (entry) => entry.name === sourceName,
+            );
 
-            const requestId =
-                sourceName === 'folkwiki'
-                    ? this.folkwikiRequestId
-                    : sourceName === 'spillefolk'
-                        ? this.spillefolkRequestId
-                        : this.akkerboomRequestId;
+            if (!source || this.isEmbedded) {
+                return;
+            }
 
-            const contour =
-                store.state.lastContour ||
-                this.lastContour;
+            const ready = this[`${sourceName}Ready`];
+            const requestId = this[`${sourceName}RequestId`];
 
+            // Mehrere kompatible Ready-Signale dürfen nicht mehrere
+            // Suchanfragen auslösen. Die ID bleibt auch nach einer
+            // Antwort als Kennung dieser Suche erhalten.
             if (!ready || requestId) {
                 return;
             }
 
-            if (typeof contour !== 'string' || !contour.trim()) {
+            const isNameSearch = this.lastSearchType === 'name';
+
+            const query = isNameSearch
+                ? this.lastNameQuery
+                : this.lastContour;
+
+            if (typeof query !== 'string' || !query.trim()) {
                 console.warn(
-                    `[${sourceName}] iframe is ready, but no contour is available`,
+                    `[Abctransposer → ${sourceName}] Suchwert fehlt.`,
+                    {
+                        searchType: this.lastSearchType,
+                    },
                 );
                 return;
             }
 
-            const frame =
-                sourceName === 'folkwiki'
-                    ? this.$refs.folkwikiFrame
-                    : sourceName === 'spillefolk'
-                        ? this.$refs.spillefolkFrame
-                        : this.$refs.akkerboomFrame;
+            const frame = this.getSourceFrame(sourceName);
 
             if (!frame || !frame.contentWindow) {
                 return;
@@ -568,26 +553,26 @@ export default {
             const newRequestId =
                 `${sourceName}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
 
-            if (sourceName === 'folkwiki') {
-                this.folkwikiRequestId = newRequestId;
-                this.folkwikiResults = [];
-                this.folkwikiSearchError = '';
-            } else if (sourceName === 'spillefolk') {
-                this.spillefolkRequestId = newRequestId;
-                this.spillefolkResults = [];
-                this.spillefolkSearchError = '';
-            } else {
-                this.akkerboomRequestId = newRequestId;
-                this.akkerboomResults = [];
-                this.akkerboomSearchError = '';
-            }
+            this[`${sourceName}RequestId`] = newRequestId;
+            this[`${sourceName}Results`] = [];
+            this[`${sourceName}SearchError`] = '';
 
-            frame.contentWindow.postMessage(
-                {
+            const message = isNameSearch
+                ? {
+                    // Historischer Protokollname der Titelsuche.
+                    // Die tatsächliche Quelle wird separat geprüft.
+                    type: 'akkerboom:name-search',
+                    requestId: newRequestId,
+                    query: query.trim(),
+                }
+                : {
                     type: 'abctransposer:search',
                     requestId: newRequestId,
-                    contour: contour.trim(),
-                },
+                    contour: query.trim(),
+                };
+
+            frame.contentWindow.postMessage(
+                message,
                 EXTERNAL_APP_ORIGIN,
             );
         },

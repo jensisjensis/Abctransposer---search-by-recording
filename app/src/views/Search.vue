@@ -93,6 +93,12 @@ const ALLOWED_PARENT_ORIGINS = [
     'http://localhost:8080',
 ];
 
+const NAME_SEARCH_MESSAGE_TYPES = [
+    'akkerboom:name-search',
+    'folkwiki:name-search',
+    'spillefolk:name-search',
+];
+
 function normalizeNameSearch(value) {
     return String(value || '')
         .toLocaleLowerCase('de')
@@ -119,14 +125,33 @@ function matchesNameResult(result, query) {
         return false;
     }
 
+    const setting = result.setting || {};
+
     const names = [
         result.display_name,
         result.displayName,
+        result.name,
+        setting.name,
+        setting.title,
         ...(Array.isArray(result.aliases) ? result.aliases : []),
     ];
 
-    return names.some((name) =>
-        normalizeNameSearch(name).includes(normalizedQuery),
+    return names.some((name) => {
+        if (typeof name !== 'string') {
+            return false;
+        }
+
+        const normalizedName = normalizeNameSearch(name);
+
+        return normalizedName &&
+            normalizedName.includes(normalizedQuery);
+    });
+}
+
+function isNameSearchMessage(message) {
+    return Boolean(
+        message &&
+        NAME_SEARCH_MESSAGE_TYPES.includes(message.type),
     );
 }
 
@@ -181,6 +206,11 @@ export default {
                     },
                     origin,
                 );
+
+                window.parent.postMessage(
+                    { type: 'abctransposer:ready-for-search' },
+                    origin,
+                );
             });
         }
     },
@@ -206,7 +236,7 @@ export default {
             this.pendingFolkwikiMessages = [];
 
             pendingMessages.forEach((pending) => {
-                if (pending.message.type === 'akkerboom:name-search') {
+                if (isNameSearchMessage(pending.message)) {
                     this.runAkkerboomNameQuery(
                         pending.message,
                         pending.origin,
@@ -262,8 +292,8 @@ export default {
                 return;
             }
 
-            // Akkerbooms Namenssuchanfrage verarbeiten.
-            if (message.type === 'akkerboom:name-search') {
+            // Namenssuchanfragen der Partner verarbeiten.
+            if (isNameSearchMessage(message)) {
                 if (
                     typeof message.requestId !== 'string' ||
                     !message.requestId ||
@@ -406,9 +436,26 @@ export default {
             }
 
             try {
-                const results = await ffBackend.runNameQuery(query);
+                const backendResults = await ffBackend.runNameQuery(query);
+
+                console.log(
+                    '[nameQuery debug]',
+                    JSON.stringify(backendResults, null, 2),
+                );
+
+                const results = (
+                    Array.isArray(backendResults)
+                        ? backendResults
+                        : []
+                ).filter((result) =>
+                    matchesNameResult(result, query),
+                );
 
                 store.state.lastResults = results;
+                Vue.set(store.state, 'lastSearchType', 'name');
+                Vue.set(store.state, 'lastNameQuery', query);
+                Vue.set(store.state, 'lastContour', null);
+
                 this.$router.push({ name: 'results' });
                 eventBus.$emit('childViewActivated');
             } catch (error) {
@@ -503,6 +550,9 @@ export default {
 
         async processAudioFile(file) {
             let audioUrl = null;
+
+            Vue.set(store.state, 'lastSearchType', 'contour');
+            Vue.set(store.state, 'lastNameQuery', '');
 
             try {
                 store.setSearchState(store.searchStates.WORKING);
