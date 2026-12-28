@@ -93,6 +93,43 @@ const ALLOWED_PARENT_ORIGINS = [
     'http://localhost:8080',
 ];
 
+function normalizeNameSearch(value) {
+    return String(value || '')
+        .toLocaleLowerCase('de')
+        .replace(/['’‘ʼ]/g, '')
+        .replace(/[æœøßðþđł]/g, (character) => ({
+            æ: 'ae',
+            œ: 'oe',
+            ø: 'o',
+            ß: 'ss',
+            ð: 'd',
+            þ: 'th',
+            đ: 'd',
+            ł: 'l',
+        }[character]))
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+}
+
+function matchesNameResult(result, query) {
+    const normalizedQuery = normalizeNameSearch(query);
+
+    if (!normalizedQuery || !result || typeof result !== 'object') {
+        return false;
+    }
+
+    const names = [
+        result.display_name,
+        result.displayName,
+        ...(Array.isArray(result.aliases) ? result.aliases : []),
+    ];
+
+    return names.some((name) =>
+        normalizeNameSearch(name).includes(normalizedQuery),
+    );
+}
+
 export default {
     name: 'SearchView',
 
@@ -169,10 +206,17 @@ export default {
             this.pendingFolkwikiMessages = [];
 
             pendingMessages.forEach((pending) => {
-                this.runFolkwikiContourQuery(
-                    pending.message,
-                    pending.origin,
-                );
+                if (pending.message.type === 'akkerboom:name-search') {
+                    this.runAkkerboomNameQuery(
+                        pending.message,
+                        pending.origin,
+                    );
+                } else {
+                    this.runFolkwikiContourQuery(
+                        pending.message,
+                        pending.origin,
+                    );
+                }
             });
         },
 
@@ -218,6 +262,38 @@ export default {
                 return;
             }
 
+            // Akkerbooms Namenssuchanfrage verarbeiten.
+            if (message.type === 'akkerboom:name-search') {
+                if (
+                    typeof message.requestId !== 'string' ||
+                    !message.requestId ||
+                    typeof message.query !== 'string' ||
+                    !message.query.trim()
+                ) {
+                    return;
+                }
+
+                const normalizedMessage = {
+                    ...message,
+                    query: message.query.trim(),
+                };
+
+                if (!this.indexLoaded) {
+                    this.pendingFolkwikiMessages.push({
+                        message: normalizedMessage,
+                        origin: event.origin,
+                    });
+                    return;
+                }
+
+                this.runAkkerboomNameQuery(
+                    normalizedMessage,
+                    event.origin,
+                );
+
+                return;
+            }
+
             // Folkwikis Kontursuchanfrage verarbeiten.
             if (message.type !== 'folkwiki:search') {
                 return;
@@ -254,6 +330,42 @@ export default {
                 normalizedMessage,
                 event.origin,
             );
+        },
+
+        async runAkkerboomNameQuery(message, targetOrigin) {
+            try {
+                const backendResults = await ffBackend.runNameQuery(
+                    message.query,
+                );
+
+                const results = (
+                    Array.isArray(backendResults)
+                        ? backendResults
+                        : []
+                ).filter((result) =>
+                    matchesNameResult(result, message.query),
+                );
+
+                window.parent.postMessage(
+                    {
+                        type: 'abctransposer:name-results',
+                        requestId: message.requestId,
+                        results,
+                    },
+                    targetOrigin,
+                );
+            } catch (error) {
+                window.parent.postMessage(
+                    {
+                        type: 'abctransposer:name-error',
+                        requestId: message.requestId,
+                        error: error && error.message
+                            ? error.message
+                            : 'Abctransposer name search failed',
+                    },
+                    targetOrigin,
+                );
+            }
         },
 
         async runFolkwikiContourQuery(message, targetOrigin) {
@@ -482,9 +594,5 @@ export default {
 
 .Transparent {
     opacity: 0;
-}
-
-.noFlexGrow {
-    flex-grow: 0;
 }
 </style>

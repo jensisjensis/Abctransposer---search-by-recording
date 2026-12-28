@@ -21,7 +21,7 @@ pub struct QueryEngine {
     num_repass: usize,
     num_output: usize,
     // How many keys besides the original to try per setting. 0 disables
-    //  transposition, i.e. only matches in the key the setting is written in.
+    // transposition, i.e. only matches in the key the setting is written in.
     pub transposition_candidates: usize,
 }
 
@@ -91,20 +91,15 @@ impl QueryEngine {
             None => Err(QueryError),
             Some(tune_index) => {
                 let query = PreparedContour::new(contour);
-                //
+
                 // === Heuristic search ===
                 // First pass: fast, but inaccurate. Good for eliminating many poor candidates.
-                //
-                // let nowh = Instant::now();
                 let mut first_search =
                     heuristic::run_transcription_query(&query, &self.prepared_settings);
                 first_search.truncate(self.num_repass);
-                    // eprintln!("Heuristic search took {:.2?}", nowh.elapsed());
-                //
+
                 // === Full search ===
                 // Second pass: slow, but accurate. Good for refining a shortlist of candidates.
-                //
-                // let nowf = Instant::now();
                 let mut second_search: Vec<(SettingID, f32, i32)> = Vec::new();
                 for (setting_id, _) in &first_search {
                     let setting = &self.prepared_settings[setting_id];
@@ -122,9 +117,16 @@ impl QueryEngine {
                         }
                         (score, shift)
                     })
-                    .fold((-f32::INFINITY, 0), |best, x| if x.0 > best.0 { x } else { best });
+                    .fold((-f32::INFINITY, 0), |best, x| {
+                        if x.0 > best.0 {
+                            x
+                        } else {
+                            best
+                        }
+                    });
                     second_search.push((setting_id.clone(), score, shift));
                 }
+
                 let mut sorted_rankings: Vec<_> = second_search.into_iter().collect();
                 sorted_rankings.sort_by(|x, y| y.1.partial_cmp(&x.1).unwrap());
                 let mut results: TranscriptionQueryResults = Vec::new();
@@ -154,7 +156,6 @@ impl QueryEngine {
                     }
                 }
 
-                // eprintln!("Full search took {:.2?}", nowf.elapsed());
                 Ok(results)
             }
         }
@@ -169,15 +170,27 @@ impl QueryEngine {
 
                 // scored_names.sort_unstable_by(|a, b| b.ngram_score.partial_cmp(&a.ngram_score).unwrap());
 
-                scored_names.sort_unstable_by(|a, b| match b.ngram_score.partial_cmp(&a.ngram_score).unwrap() {
-                    std::cmp::Ordering::Less => std::cmp::Ordering::Less,
-                    std::cmp::Ordering::Greater => std::cmp::Ordering::Greater,
-                    std::cmp::Ordering::Equal => {
-                        let a_alias_len =
-                            &tune_index.aliases.get(&a.tune_id).unwrap()[a.alias_index].len();
-                        let b_alias_len =
-                            &tune_index.aliases.get(&b.tune_id).unwrap()[b.alias_index].len();
-                        return a_alias_len.cmp(&b_alias_len);
+                scored_names.sort_unstable_by(|a, b| {
+                    match b
+                        .ngram_score
+                        .partial_cmp(&a.ngram_score)
+                        .unwrap()
+                    {
+                        std::cmp::Ordering::Less => std::cmp::Ordering::Less,
+                        std::cmp::Ordering::Greater => std::cmp::Ordering::Greater,
+                        std::cmp::Ordering::Equal => {
+                            let a_alias_len = &tune_index
+                                .aliases
+                                .get(&a.tune_id)
+                                .unwrap()[a.alias_index]
+                                .len();
+                            let b_alias_len = &tune_index
+                                .aliases
+                                .get(&b.tune_id)
+                                .unwrap()[b.alias_index]
+                                .len();
+                            a_alias_len.cmp(&b_alias_len)
+                        }
                     }
                 });
 
@@ -186,21 +199,22 @@ impl QueryEngine {
                 let top_scores: NameQueryResults = scored_names
                     .iter()
                     .filter(|t| tune_ids_in_results.insert(t.tune_id.clone()))
-                    .take(20)
                     .map(|t| {
-                        {
-                            let tune_aliases = tune_index.aliases.get(&t.tune_id).unwrap();
-                            NameQueryRecord {
-                                // TODO safer checks in index builder that there can
-                                //  never be an alias without a corresponding setting
-                                setting: tune_index
-                                    .settings
-                                    .get(&self.setting_ids_from_tune_id(t.tune_id.clone()).unwrap()[0])
-                                    .unwrap()
-                                    .clone(),
-                                display_name: tune_aliases[0].clone(),
-                                aliases: tune_aliases[1..].to_vec(),
-                            }
+                        let tune_aliases = tune_index.aliases.get(&t.tune_id).unwrap();
+                        NameQueryRecord {
+                            // TODO safer checks in index builder that there can
+                            // never be an alias without a corresponding setting
+                            setting: tune_index
+                                .settings
+                                .get(
+                                    &self
+                                        .setting_ids_from_tune_id(t.tune_id.clone())
+                                        .unwrap()[0],
+                                )
+                                .unwrap()
+                                .clone(),
+                            display_name: tune_aliases[0].clone(),
+                            aliases: tune_aliases[1..].to_vec(),
                         }
                     })
                     .collect();
